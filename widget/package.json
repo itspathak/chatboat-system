@@ -1,0 +1,14 @@
+{
+  "name": "@chatbot-saas/widget",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone, framework-free embeddable chat widget (Shadow DOM)",
+  "scripts": {
+    "build": "esbuild src/widget.ts --bundle --minify --target=es2018 --outfile=build/widget.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  }
+}

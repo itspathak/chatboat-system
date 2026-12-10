@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local widget test</title>
+    <style>
+      body { margin: 0; padding: 48px 24px; font: 16px/1.6 system-ui, sans-serif; color: #0f172a; }
+      main { max-width: 720px; margin: 0 auto; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Local widget test</h1>
+      <p>The chat launcher should appear in the bottom-right corner.</p>
+    </main>
+
+    <script
+      src="http://localhost:4000/widget.js"
+      data-bot-id="YOUR_ACTIVE_BOT_ID"
+      data-api-base="http://localhost:4000/api/v1"
+      defer
+    ></script>
+  </body>
+</html>

@@ -1,0 +1,532 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CUSTOMER
+}
+
+enum UserStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+}
+
+enum ChatbotStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+}
+
+enum SubscriptionStatus {
+  pending
+  active
+  past_due
+  cancelled
+  expired
+  suspended
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum PaymentStatus {
+  pending
+  authorized
+  captured
+  failed
+  refunded
+}
+
+enum KnowledgeSourceType {
+  WEBSITE
+  DOCUMENT
+  MANUAL
+  FAQ
+}
+
+enum ProcessingStatus {
+  queued
+  processing
+  ready
+  failed
+}
+
+enum CrawlStatus {
+  queued
+  running
+  completed
+  partially_completed
+  failed
+}
+
+enum MessageRole {
+  user
+  assistant
+  system
+}
+
+enum ConversationType {
+  ai
+  expert
+}
+
+enum WebhookStatus {
+  received
+  processed
+  failed
+  ignored
+}
+
+model User {
+  id                   String        @id @default(uuid()) @db.Char(36)
+  email                String        @unique @db.VarChar(191)
+  passwordHash         String        @db.VarChar(255)
+  name                 String        @db.VarChar(191)
+  role                 UserRole      @default(CUSTOMER)
+  status               UserStatus    @default(PENDING_VERIFICATION)
+  emailVerifiedAt      DateTime?
+  verificationTokenHash String?      @unique @db.VarChar(128)
+  resetTokenHash       String?       @unique @db.VarChar(128)
+  resetTokenExpiresAt  DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  deletedAt            DateTime?
+
+  refreshTokens  RefreshToken[]
+  businesses     Business[]
+  chatbots       Chatbot[]
+  subscriptions  Subscription[]
+  payments       Payment[]
+  usageRecords   UsageRecord[]
+  auditLogs      AuditLog[]      @relation("AuditActor")
+
+  @@index([role, status])
+  @@index([deletedAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Char(36)
+  userId    String    @db.Char(36)
+  tokenHash String    @unique @db.VarChar(128)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Business {
+  id                    String    @id @default(uuid()) @db.Char(36)
+  ownerId               String    @db.Char(36)
+  name                  String    @db.VarChar(191)
+  category              String    @db.VarChar(100)
+  description           String?   @db.Text
+  websiteUrl            String?   @db.VarChar(512)
+  address               String?   @db.VarChar(512)
+  phone                 String?   @db.VarChar(50)
+  email                 String?   @db.VarChar(191)
+  openingHours          Json?
+  services              Json?
+  additionalInstructions String?  @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  deletedAt             DateTime?
+
+  owner    User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  chatbots Chatbot[]
+
+  @@index([ownerId])
+  @@index([deletedAt])
+}
+
+model ChatbotProduct {
+  id                String    @id @default(uuid()) @db.Char(36)
+  name              String    @unique @db.VarChar(191)
+  slug              String    @unique @db.VarChar(191)
+  description       String    @db.Text
+  systemPrompt      String    @db.Text
+  monthlyPrice      Decimal   @db.Decimal(10, 2)
+  yearlyPrice       Decimal   @db.Decimal(10, 2)
+  currency          String    @db.VarChar(10)
+  messageLimit      Int
+  tokenLimit        Int
+  documentLimit     Int
+  websitePageLimit  Int
+  maxChatbots       Int       @default(1)
+  defaultModel      String    @db.VarChar(100)
+  defaultEmbeddingModel String @db.VarChar(100)
+  features          Json
+  appearance        Json
+  isActive          Boolean   @default(true)
+  sortOrder         Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  chatbots Chatbot[]
+  plans     SubscriptionPlan[]
+
+  @@index([isActive, sortOrder])
+  @@index([deletedAt])
+}
+
+model SubscriptionPlan {
+  id               String        @id @default(uuid()) @db.Char(36)
+  productId        String        @db.Char(36)
+  name             String        @db.VarChar(191)
+  code             String        @unique @db.VarChar(100)
+  billingCycle     BillingCycle
+  price            Decimal       @db.Decimal(10, 2)
+  currency         String        @db.VarChar(10)
+  messageLimit     Int
+  tokenLimit       Int
+  documentLimit    Int
+  websitePageLimit Int
+  maxChatbots      Int           @default(1)
+  razorpayPlanId   String?       @unique @db.VarChar(100)
+  trialDays        Int           @default(0)
+  isActive         Boolean       @default(true)
+  sortOrder        Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
+
+  product       ChatbotProduct @relation(fields: [productId], references: [id])
+  subscriptions Subscription[]
+
+  @@index([productId, isActive])
+  @@index([deletedAt])
+}
+
+model Subscription {
+  id                    String             @id @default(uuid()) @db.Char(36)
+  userId                String             @db.Char(36)
+  planId                String             @db.Char(36)
+  razorpaySubscriptionId String?           @unique @db.VarChar(100)
+  status                SubscriptionStatus @default(pending)
+  currentPeriodStart    DateTime?
+  currentPeriodEnd      DateTime?
+  nextBillingAt         DateTime?
+  gracePeriodEndsAt     DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id])
+  payments  Payment[]
+  chatbots  Chatbot[]
+  usageRecords UsageRecord[]
+
+  @@index([userId, status])
+  @@index([status, currentPeriodEnd])
+}
+
+model Payment {
+  id                    String        @id @default(uuid()) @db.Char(36)
+  userId                String        @db.Char(36)
+  subscriptionId        String?       @db.Char(36)
+  razorpayPaymentId     String?       @unique @db.VarChar(100)
+  razorpayOrderId       String?       @db.VarChar(100)
+  razorpaySubscriptionId String?      @db.VarChar(100)
+  amount                Decimal       @db.Decimal(12, 2)
+  currency              String        @db.VarChar(10)
+  status                PaymentStatus @default(pending)
+  method                String?       @db.VarChar(50)
+  invoiceNumber         String?       @unique @db.VarChar(100)
+  receiptUrl            String?       @db.VarChar(512)
+  failureReason         String?       @db.Text
+  paidAt                DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([subscriptionId])
+  @@index([status])
+}
+
+model WebhookEvent {
+  id            String        @id @default(uuid()) @db.Char(36)
+  provider      String        @db.VarChar(50)
+  eventId       String        @unique @db.VarChar(191)
+  eventType     String        @db.VarChar(191)
+  payload       Json
+  signatureValid Boolean      @default(false)
+  status        WebhookStatus @default(received)
+  error         String?       @db.Text
+  processedAt   DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@index([eventType, createdAt])
+}
+
+model Chatbot {
+  id                   String        @id @db.VarChar(32)
+  ownerId              String        @db.Char(36)
+  businessId           String        @db.Char(36)
+  productId            String        @db.Char(36)
+  subscriptionId       String?       @db.Char(36)
+  name                 String        @db.VarChar(191)
+  status               ChatbotStatus @default(DRAFT)
+  welcomeMessage       String        @db.Text
+  systemPromptOverride String?       @db.Text
+  customInstructions   String?       @db.Text
+  appearance           Json
+  aiConfig             Json
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  deletedAt            DateTime?
+
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  business      Business       @relation(fields: [businessId], references: [id])
+  product       ChatbotProduct @relation(fields: [productId], references: [id])
+  subscription  Subscription?  @relation(fields: [subscriptionId], references: [id])
+  knowledgeBase KnowledgeBase?
+  domains       WebsiteDomain[]
+  conversations Conversation[]
+  usageRecords  UsageRecord[]
+  crawlJobs     CrawlJob[]
+
+  @@index([ownerId, status])
+  @@index([businessId])
+  @@index([productId])
+  @@index([subscriptionId])
+  @@index([deletedAt])
+}
+
+model KnowledgeBase {
+  id        String    @id @default(uuid()) @db.Char(36)
+  chatbotId String    @unique @db.VarChar(32)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  chatbot Chatbot          @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  sources KnowledgeSource[]
+  chunks  KnowledgeChunk[]
+
+  @@index([chatbotId])
+}
+
+model KnowledgeSource {
+  id              String             @id @default(uuid()) @db.Char(36)
+  knowledgeBaseId String             @db.Char(36)
+  type            KnowledgeSourceType
+  name            String             @db.VarChar(255)
+  sourceUrl       String?            @db.VarChar(1024)
+  mimeType        String?            @db.VarChar(100)
+  fileSize        Int?
+  storageKey      String?            @db.VarChar(512)
+  checksum        String?            @db.VarChar(128)
+  status          ProcessingStatus   @default(queued)
+  chunkCount      Int                @default(0)
+  errorMessage    String?            @db.Text
+  metadata        Json?
+  retryCount      Int                @default(0)
+  lastIndexedAt   DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  deletedAt       DateTime?
+
+  knowledgeBase KnowledgeBase   @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  chunks        KnowledgeChunk[]
+
+  @@index([knowledgeBaseId, status])
+  @@index([checksum])
+  @@index([deletedAt])
+}
+
+model KnowledgeChunk {
+  id              String    @id @default(uuid()) @db.Char(36)
+  knowledgeBaseId String    @db.Char(36)
+  sourceId        String    @db.Char(36)
+  chunkIndex      Int
+  title           String?   @db.VarChar(512)
+  content         String    @db.Text
+  embedding       Json?
+  tokenCount      Int?
+  metadata        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  knowledgeBase KnowledgeBase  @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  source        KnowledgeSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([knowledgeBaseId])
+  @@index([sourceId])
+  @@fulltext([content])
+}
+
+model CrawlJob {
+  id           String     @id @default(uuid()) @db.Char(36)
+  chatbotId    String     @db.VarChar(32)
+  baseUrl      String     @db.VarChar(1024)
+  status       CrawlStatus @default(queued)
+  maxPages     Int        @default(50)
+  maxDepth     Int        @default(3)
+  pagesCrawled Int        @default(0)
+  pagesFailed  Int        @default(0)
+  config       Json?
+  error        String?    @db.Text
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  pages    CrawledPage[]
+  chatbot  Chatbot       @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+
+  @@index([chatbotId, createdAt])
+  @@index([status])
+}
+
+model CrawledPage {
+  id        String   @id @default(uuid()) @db.Char(36)
+  jobId     String   @db.Char(36)
+  url       String   @db.VarChar(1024)
+  title     String?  @db.VarChar(512)
+  status    ProcessingStatus @default(queued)
+  httpStatus Int?
+  checksum  String?  @db.VarChar(128)
+  error     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  job CrawlJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([url])
+}
+
+model Conversation {
+  id               String           @id @default(uuid()) @db.Char(36)
+  chatbotId        String           @db.VarChar(32)
+  visitorSessionId String           @db.VarChar(64)
+  websiteHost      String?          @db.VarChar(255)
+  conversationType ConversationType @default(ai)
+  visitorName      String?          @db.VarChar(191)
+  visitorEmail     String?          @db.VarChar(191)
+  status           String           @default("open") @db.VarChar(20)
+  messageCount     Int              @default(0)
+  lastMessageAt    DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  chatbot  Chatbot   @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  // One AI conversation and one expert conversation per visitor session.
+  // Both can coexist without mixing messages or dashboard visibility.
+  @@unique([chatbotId, visitorSessionId, conversationType])
+  @@index([chatbotId, createdAt])
+  @@index([chatbotId, conversationType, lastMessageAt])
+  @@index([visitorSessionId])
+}
+
+model Message {
+  id             String      @id @default(uuid()) @db.Char(36)
+  conversationId String      @db.Char(36)
+  role           MessageRole
+  content        String      @db.Text
+  tokensIn       Int?
+  tokensOut      Int?
+  responseTimeMs Int?
+  sources        Json?
+  createdAt      DateTime    @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model WebsiteDomain {
+  id               String    @id @default(uuid()) @db.Char(36)
+  chatbotId        String    @db.VarChar(32)
+  domain           String    @db.VarChar(255)
+  verified         Boolean   @default(false)
+  verificationToken String?  @unique @db.VarChar(128)
+  verifiedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  chatbot Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+
+  @@unique([chatbotId, domain])
+  @@index([deletedAt])
+}
+
+model UsageRecord {
+  id             String    @id @default(uuid()) @db.Char(36)
+  chatbotId      String    @db.VarChar(32)
+  subscriptionId String?   @db.Char(36)
+  userId         String    @db.Char(36)
+  periodStart    DateTime
+  messages       Int       @default(0)
+  tokensIn       Int       @default(0)
+  tokensOut      Int       @default(0)
+  documents      Int       @default(0)
+  pages          Int       @default(0)
+  estimatedCost  Decimal   @default(0) @db.Decimal(12, 6)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  chatbot      Chatbot       @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatbotId, periodStart])
+  @@index([userId, periodStart])
+  @@index([subscriptionId])
+}
+
+model AiProviderConfig {
+  id                       String   @id @default(uuid()) @db.Char(36)
+  name                     String   @unique @db.VarChar(100)
+  provider                 String   @db.VarChar(50)
+  chatModel                String   @db.VarChar(100)
+  embeddingModel           String   @db.VarChar(100)
+  config                   Json?
+  costPerMillionInputTokens  Decimal @default(0) @db.Decimal(12, 4)
+  costPerMillionOutputTokens Decimal @default(0) @db.Decimal(12, 4)
+  isActive                 Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}
+
+model AdminSetting {
+  key         String   @id @db.VarChar(191)
+  value       Json
+  description String?  @db.VarChar(512)
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Char(36)
+  actorId    String?  @db.Char(36)
+  action     String   @db.VarChar(191)
+  targetType String?  @db.VarChar(100)
+  targetId   String?  @db.VarChar(100)
+  metadata   Json?
+  ip         String?  @db.VarChar(64)
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([action])
+}
